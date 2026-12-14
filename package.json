@@ -1,0 +1,16 @@
+{
+  "name": "01-bot",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Telegram-бот: погода, валюты, шутки и фото собак. Работает на Supabase Edge Functions.",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test \"supabase/tests/**/*.test.ts\"",
+    "check": "deno check supabase/functions/*/index.ts",
+    "deploy": "supabase functions deploy --use-api",
+    "docs:diagrams": "node scripts/render-diagrams.ts"
+  }
+}

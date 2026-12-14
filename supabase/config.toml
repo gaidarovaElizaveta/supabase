@@ -1,0 +1,33 @@
+# Конфигурация Supabase CLI для 01-bot.
+# Справочник: https://supabase.com/docs/guides/local-development/cli/config
+#
+# Используются только Edge Functions; база данных, Auth и Storage боту не нужны.
+# verify_jwt зафиксирован здесь, а не флагом --no-verify-jwt: `supabase functions deploy`
+# без флагов задеплоит функции с этими настройками.
+
+project_id = "01-bot"
+
+[edge_runtime]
+enabled = true
+# per_worker — каждый запрос обрабатывается как в облаке (для `supabase functions serve`).
+policy = "per_worker"
+deno_version = 2
+
+# Сюда Telegram присылает обновления. JWT у Telegram нет — подлинность проверяет
+# заголовок X-Telegram-Bot-Api-Secret-Token (WEBHOOK_SECRET).
+[functions.telegram-webhook]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/telegram-webhook/index.ts"
+
+# Регистрирует webhook в Telegram. Доступ — по Authorization: Bearer <WEBHOOK_SECRET>.
+[functions.set-webhook]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/set-webhook/index.ts"
+
+# 200 {"status":"ok"} — без секретов и внешних вызовов.
+[functions.health]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/health/index.ts"
