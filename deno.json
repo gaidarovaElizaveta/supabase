@@ -1,0 +1,32 @@
+{
+  "tasks": {
+    "dev:start": {
+      "description": "Одна команда: поднять минимальный стек, открыть туннель, обновить webhook dev-бота (если адрес изменился) и запустить функции с hot reload",
+      "command": "deno run --allow-run --allow-read --allow-write=.dev --allow-net=api.telegram.org scripts/dev/start.ts"
+    },
+    "dev:stop": {
+      "description": "Остановить всё: функции, туннель и контейнеры стека (данные Docker-томов сохраняются)",
+      "command": "deno run --allow-run --allow-read --allow-write=.dev scripts/dev/stop.ts"
+    },
+    "dev:stack:start": {
+      "description": "Поднять только нужные контейнеры Supabase: Postgres и шлюз Kong. Остальные сервисы выключены через -x",
+      "command": "supabase start -x gotrue,realtime,storage-api,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor"
+    },
+    "dev:stack:stop": {
+      "description": "Остановить контейнеры Supabase (без туннеля)",
+      "command": "supabase stop"
+    },
+    "dev:tunnel": {
+      "description": "Открыть туннель cloudflared к http://127.0.0.1:54321 в фоне (или переиспользовать открытый) и вывести его https-адрес",
+      "command": "deno run --allow-run --allow-read --allow-write=.dev scripts/dev/tunnel.ts"
+    },
+    "dev:webhook": {
+      "description": "Зарегистрировать webhook dev-бота на адрес туннеля, если он изменился. --force — зарегистрировать в любом случае",
+      "command": "deno run --allow-run --allow-read --allow-net=api.telegram.org scripts/dev/webhook.ts"
+    },
+    "dev:functions": {
+      "description": "Запустить все Edge Functions локально с hot reload и переменными dev-бота из supabase/functions/.env.local",
+      "command": "supabase functions serve --env-file supabase/functions/.env.local"
+    }
+  }
+}

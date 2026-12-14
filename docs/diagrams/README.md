@@ -23,7 +23,7 @@ docs/
 | [3.4 Компоненты: /convert без аргументов](c4/3-4-components-currencies.md) | UC-4 listCurrencies |
 | [3.5 Компоненты: /joke](c4/3-5-components-joke.md) | UC-5 getJoke → jokeApiClient |
 | [3.6 Компоненты: /dog](c4/3-6-components-dog.md) | UC-6 getRandomDogPhoto → dogCeoClient, `sendPhoto` |
-| [4.1 Deployment: машина разработчика](c4/4-1-deployment-local.md) | Репозиторий, `npm test`, Supabase CLI → Management API (deploy, secrets) |
+| [4.1 Deployment: машина разработчика](c4/4-1-deployment-local.md) | `deno task dev:start`: минимальный стек Supabase в Docker (Postgres, Kong, Edge Runtime), туннель cloudflared, отдельный dev-бот |
 | [4.2 Deployment: продакшен](c4/4-2-deployment-production.md) | Проект Supabase: Edge Runtime, три функции, Secrets, `set-webhook`, `health` |
 | [5. Динамика: /weather](c4/5-dynamic-weather.md) | Путь одного запроса через Edge Function и все слои, включая проверки webhook; `200` после обработки |
 

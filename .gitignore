@@ -1,8 +1,8 @@
-# Секреты
+# Секреты: .env (прод) и .env.local (dev-бот) в любой папке. Образец .env.example — в git.
 .env
+.env.local
 .env.*
 !.env.example
-supabase/functions/.env
 
 # Supabase CLI: локальное состояние и привязка к проекту
 supabase/.temp/
@@ -11,3 +11,9 @@ supabase/.branches/
 node_modules/
 .DS_Store
 *.log
+
+# Состояние локальной разработки (PID и адрес туннеля)
+.dev/
+
+# Личный файл, не для репозитория
+/pass

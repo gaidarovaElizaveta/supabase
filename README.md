@@ -54,7 +54,9 @@ scripts/render-diagrams.ts    рендер Mermaid → SVG
 
 - [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) ≥ 2 и аккаунт Supabase
 - Node.js ≥ 23.6 — только для тестов (`npm test`); npm-зависимостей нет
-- Необязательно: [Deno](https://deno.com) — проверка типов (`npm run check`), Docker — локальный `supabase functions serve`
+- Для локальной разработки: [Docker Desktop](https://www.docker.com/products/docker-desktop/), [Deno](https://deno.com) 2,
+  [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (`brew install cloudflared`)
+  и отдельный dev-бот от @BotFather
 
 ## Развёртывание с нуля
 
@@ -135,7 +137,34 @@ curl -sS "https://api.telegram.org/bot$(grep '^TELEGRAM_TOKEN=' supabase/functio
 npm test
 ```
 
-После изменения кода — `npm run deploy`. Логи функций — Dashboard → Edge Functions → функция → Logs.
+### Локальный запуск (Docker)
+
+1. Создайте второго бота в @BotFather (`/newbot`) — он будет **dev-ботом**. Основного бота локально не используем:
+   у бота один webhook, и локальный запуск перенаправил бы его на ноутбук.
+2. Заполните переменные dev-бота:
+
+   ```bash
+   cp supabase/functions/.env.example supabase/functions/.env.local
+   ```
+
+   `TELEGRAM_TOKEN` — токен dev-бота, `WEATHER_API_KEY` — можно тот же, `WEBHOOK_SECRET` — новый (команда в `.env.example`).
+3. Запустите Docker Desktop и всё остальное одной командой:
+
+   ```bash
+   deno task dev:start
+   ```
+
+   Поднимается минимальный стек Supabase (Postgres + Kong), открывается туннель cloudflared, webhook dev-бота
+   регистрируется на адрес туннеля (только если адрес изменился), функции запускаются с hot reload.
+4. Напишите dev-боту — ответ придёт из локального стека, запросы видны в терминале.
+
+Ctrl+C останавливает функции (стек и туннель остаются, повторный запуск быстрый). Остановить всё — `deno task dev:stop`.
+Все задачи с описаниями — `deno task`; схема — [deployment: машина разработчика](docs/diagrams/c4/4-1-deployment-local.md).
+
+Если Telegram ответил `Failed to resolve host`: новое имя туннеля появляется в DNS примерно через минуту —
+повторите `deno task dev:webhook`.
+
+После проверки локально — `npm run deploy`. Логи функций — Dashboard → Edge Functions → функция → Logs.
 Проверка «сервис недоступен» в проде: `supabase secrets set JOKE_API_URL=https://example.invalid`,
 после проверки — `supabase secrets unset JOKE_API_URL` (секреты подхватываются без передеплоя).
 

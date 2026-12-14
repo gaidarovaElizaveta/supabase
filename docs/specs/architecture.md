@@ -7,7 +7,9 @@
 `telegram-webhook`, `set-webhook`, `health` по адресам `https://<project-ref>.supabase.co/functions/v1/<функция>`.
 HTTPS терминирует Supabase, секреты лежат в Supabase Secrets, webhook регистрируется вызовом `set-webhook`.
 Функции выкатываются с машины разработчика: `supabase functions deploy --use-api` (сборка на стороне Supabase, без Docker).
-Локально запускаются только тесты (`npm test`); `supabase functions serve` возможен, но требует Docker.
+Локальная разработка — минимальный стек Supabase в Docker (Postgres, Kong, Edge Runtime) за туннелем cloudflared,
+с отдельным dev-ботом; запуск одной командой `deno task dev:start` (схема — [deployment: машина разработчика](../diagrams/c4/4-1-deployment-local.md)).
+Тесты (`npm test`) Docker не требуют.
 
 Правила для тех, кто меняет код (слои, presenter'ы, именование, как добавить команду) — в [AGENTS.md](../../AGENTS.md).
 Этот документ объясняет, почему всё устроено так.
@@ -94,7 +96,8 @@ Supabase передаёт сам, из него `webhookUrl(config)` строи�
 До переезда бот работал на Render как Node.js-сервис на Hono: HTTPS терминировал Render, webhook бот регистрировал сам
 при старте, локально Telegram достучивался до ноутбука через SSH-туннель localhost.run. При переезде на Supabase
 HTTP-слой (Hono) заменили Edge Functions, код переписан на TypeScript (`.mjs` → `.ts`), регистрация webhook вынесена
-в отдельную функцию `set-webhook`, а туннель и локальный webhook-сервер больше не нужны.
+в отдельную функцию `set-webhook`. Для прода туннель больше не нужен; локально туннель вернулся в другой роли —
+cloudflared ведёт к локальному стеку Supabase, и через него ходит только отдельный dev-бот.
 
 ---
 

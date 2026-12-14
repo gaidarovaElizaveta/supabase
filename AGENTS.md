@@ -13,6 +13,18 @@ npm run deploy         # supabase functions deploy --use-api — все функ
 npm run docs:diagrams  # перерисовать SVG из Mermaid в docs/
 ```
 
+Локальная разработка — через `deno task` (полный список с описаниями: `deno task`), подробнее — «Локальная разработка»:
+
+```bash
+deno task dev:start        # одна команда: стек в Docker + туннель + webhook dev-бота + функции с hot reload
+deno task dev:stop         # остановить туннель и контейнеры
+deno task dev:stack:start  # только минимальный стек Supabase (Postgres + Kong)
+deno task dev:stack:stop   # остановить контейнеры Supabase
+deno task dev:tunnel       # открыть/переиспользовать туннель cloudflared, вывести адрес
+deno task dev:webhook      # webhook dev-бота → туннель, если адрес изменился (--force — всегда)
+deno task dev:functions    # supabase functions serve с supabase/functions/.env.local
+```
+
 ## Где что лежит
 
 ```
@@ -24,8 +36,10 @@ supabase/
     set-webhook/         регистрация webhook в Telegram (повторный вызов безопасен)
     health/              GET → 200 {"status":"ok"}
     _shared/             HTTP-обработчики функций; папка с «_» не деплоится как функция
-    .env.example         шаблон секретов (сам .env — в .gitignore)
+    .env.example         шаблон переменных; .env (прод) и .env.local (dev-бот) — в .gitignore
   tests/                 node:test
+scripts/dev/             скрипты задач dev:* (start, stop, tunnel, webhook)
+deno.json                задачи deno task dev:* с описаниями
 docs/                    ТЗ, спецификации, юзкейсы, C4
 ```
 
@@ -125,6 +139,8 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
   `supabase/functions/.env` есть только на машине разработчика (в `.gitignore`); шаблон — `supabase/functions/.env.example`.
 - Обязательные: `TELEGRAM_TOKEN`, `WEATHER_API_KEY`, `WEBHOOK_SECRET` (32–256 символов `A-Z a-z 0-9 _ -`).
   Без них функция не работает: одна строка `✖ Ошибка конфигурации: …` в лог (без значений) и `500 {"error":"configuration"}`.
+- Локально — те же имена переменных в `supabase/functions/.env.local`, но значения **dev-бота** (свой токен и свой
+  `WEBHOOK_SECRET`). Токен основного бота локально не используется.
 - `SUPABASE_URL` Supabase задаёт сам; из него строится адрес webhook (`…/functions/v1/telegram-webhook`).
 - Необязательные: `JOKE_API_URL`, `DOG_API_URL` — для проверки «сервис недоступен».
 - Секреты не коммитятся никогда и не печатаются в лог (логгер заменяет их на `***`).
@@ -137,8 +153,23 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 - Проверка: `GET https://<project-ref>.supabase.co/functions/v1/health` → `200 {"status":"ok"}`;
   `getWebhookInfo` показывает адрес Supabase, `last_error_message` пустой.
 - Логи — Dashboard → Edge Functions → функция → Logs.
-- История: до week 3 бот работал на Render (Node.js + Hono). Сервис Render остановлен: если его запустить,
-  он перерегистрирует webhook на себя.
+
+## Локальная разработка
+
+- Нужны Docker Desktop (запущен), Supabase CLI, Deno 2, cloudflared. Схема — `docs/diagrams/c4/4-1-deployment-local.md`.
+- **Отдельный dev-бот** со своим токеном в `supabase/functions/.env.local`: у бота один webhook, и локальный запуск
+  перенаправляет его на туннель. Основной бот и его webhook на Supabase локально не трогаются.
+- `deno task dev:start` (`scripts/dev/start.ts`): проверяет Docker и `.env.local` → `dev:stack:start` →
+  туннель → webhook → `dev:functions`. Ctrl+C останавливает только функции; стек и туннель остаются,
+  поэтому повторный запуск быстрый и webhook не меняет. Всё остановить — `deno task dev:stop`.
+- **Минимум сервисов:** `dev:stack:start` = `supabase start -x …` — запущены только Postgres и Kong (шлюз на
+  `127.0.0.1:54321`), остальные сервисы стека выключены. Функции поднимает `supabase functions serve`
+  (контейнер edge-runtime) с `--env-file supabase/functions/.env.local`.
+- **Туннель:** быстрый туннель cloudflared (без аккаунта) на `127.0.0.1:54321`, работает в фоне, PID и адрес —
+  в `.dev/` (в `.gitignore`). Адрес меняется при каждом новом запуске cloudflared; новое имя появляется в DNS
+  примерно через минуту — если Telegram ответил «Failed to resolve host», повторить `deno task dev:webhook`.
+- **Webhook:** `scripts/dev/webhook.ts` вызывает тот же `registerWebhook`, что и `set-webhook` в проде, но только
+  если `getWebhookInfo` показывает другой адрес. Ошибки Telegram API печатаются без токена (`bot***`).
 
 ## Решения дизайн-ревью (/joke, /dog)
 
@@ -167,7 +198,8 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 3. Код снизу вверх в `supabase/src`: адаптер → `ErrorCode` → юзкейс → presenter → строка в `routes` контроллера
    и в `BOT_COMMANDS`, сборка в `bot.ts`. Новая Edge Function не нужна: все команды идут через `telegram-webhook`.
 4. Тесты: `npm test` (включая архитектурный), типы: `npm run check`.
-5. Деплой: `npm run deploy`, затем вызов `set-webhook` (обновит меню команд). Строки ручной проверки — в таблицу
+5. Проверка локально: `deno task dev:start` и сообщение dev-боту.
+6. Деплой: `npm run deploy`, затем вызов `set-webhook` (обновит меню команд). Строки ручной проверки — в таблицу
    в `README.md`, пройти их в продакшене.
 
 ## Planned evolution
