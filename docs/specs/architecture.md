@@ -7,6 +7,13 @@
 `telegram-webhook`, `set-webhook`, `health`, `messages` по адресам `https://<project-ref>.supabase.co/functions/v1/<функция>`.
 HTTPS терминирует Supabase, секреты лежат в Supabase Secrets, webhook регистрируется вызовом `set-webhook`.
 Сообщения чатов функция `messages` хранит в Postgres проекта (таблица `telegram_messages`, схема — миграции `supabase/migrations/`).
+Там же таблица `message_log` — журнал переписки для админки ([ТЗ 05-message-log](05-message-log.md)); писать в неё бот ещё не начал.
+
+**Админка** — отдельный контейнер: SPA на React + Vite (Material UI, Zustand) в репозитории `bot-frontend`, размещается
+как Render Static Site ([ТЗ 06](06-admin-chat-history.md), NFR-1). Своего сервера у неё нет: браузер владельца загружает
+файлы с Render и сам ходит в Edge-функции `admin-chats` и `admin-messages` на домене Supabase (поэтому им нужен CORS).
+С бэкендом её связывает только [контракт API](../api/admin-api.md); функций админки в коде ещё нет. Сбой админки не
+влияет на бота (NFR-3): у них нет общего кода и общих процессов, только общая база.
 Функции выкатываются с машины разработчика: `supabase functions deploy --use-api` (сборка на стороне Supabase, без Docker).
 Локальная разработка — минимальный стек Supabase в Docker (Postgres, Kong, Edge Runtime) за туннелем cloudflared,
 с отдельным dev-ботом; запуск одной командой `deno task dev:start` (схема — [deployment: машина разработчика](../diagrams/c4/4-1-deployment-local.md)).
@@ -19,8 +26,10 @@ HTTPS терминирует Supabase, секреты лежат в Supabase Sec
 
 ## Диаграммы
 
-C4-диаграммы (контекст, контейнеры, компоненты по каждому юзкейсу и функции `messages`, deployment на машине разработчика и в Supabase,
-динамика `/weather`) — в [docs/diagrams](../diagrams/README.md); юзкейсы и сценарии — в [docs/use-cases](../use-cases/1-use-cases.md).
+C4-диаграммы (контекст, контейнеры с админкой на Render, компоненты по каждому юзкейсу и функции `messages`, deployment
+на машине разработчика, в Supabase и на Render, динамика `/weather`) и ER-диаграмма базы — в [docs/diagrams](../diagrams/README.md);
+юзкейсы и сценарии — в [docs/use-cases](../use-cases/1-use-cases.md). Устройство самой админки (слои, последовательности) —
+в репозитории `bot-frontend`, `docs/architecture.md`.
 
 ---
 
@@ -93,8 +102,8 @@ Supabase передаёт сам, из него `webhookUrl(config)` строи�
 **Состояние в памяти** живёт в пределах инстанса функции: кеш справочника валют (12 ч), дедупликация `update_id`,
 имя бота из `getMe`, клиент `supabase-js` у функции `messages`. После холодного старта всё запрашивается заново.
 
-**База данных.** Postgres проекта Supabase; единственная таблица — `telegram_messages` (ключ `(chat_id, message_id)`,
-RLS включён без политик). Схема — миграции в `supabase/migrations/` (локально `supabase migration up --local`,
+**База данных.** Postgres проекта Supabase; таблицы `telegram_messages` (ключ `(chat_id, message_id)`) и `message_log`
+(журнал: `role` — `user`/`assistant`, `unique (chat_id, message_id)`), RLS включён без политик — см. [ER-диаграмму](../diagrams/data/1-er.md). Схема — миграции в `supabase/migrations/` (локально `supabase migration up --local`,
 в облако `supabase db push`). Работает с базой только функция `messages`, и не напрямую, а через **PostgREST** —
 REST-сервис Supabase рядом с базой — с помощью SDK **`supabase-js`** (способ 3 из урока: прямой драйвер `pg` →
 `fetch` в PostgREST → SDK поверх PostgREST):
@@ -110,7 +119,8 @@ functions/messages/index.ts  createClient<Database>(SUPABASE_URL, SUPABASE_SERVI
 а параметризованный SQL строит PostgREST. Типы схемы (`src/shared/database.types.ts`, генерирует
 `supabase gen types typescript`) позволяют `npm run check` поймать опечатку в имени таблицы или колонки до запуска.
 Сменить способ доступа можно, заменив только адаптер: юзкейсы видят лишь `create` / `latest`.
-Сам бот (`telegram-webhook`) в базу пока не пишет.
+Сам бот (`telegram-webhook`) в базу пока не пишет; когда начнёт писать в `message_log`, а функции админки — читать,
+доступ к журналу тоже пойдёт через адаптер на `supabase-js`.
 
 ---
 

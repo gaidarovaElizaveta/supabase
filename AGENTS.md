@@ -1,7 +1,8 @@
 # AGENTS.md — правила проекта 01-bot
 
 Telegram-бот на TypeScript, работает на **Supabase Edge Functions** (Deno). Команды: `/start`, `/weather`, `/convert`,
-`/joke`, `/dog`. Этот файл — правила для людей и агентов, которые меняют код. Если правило мешает, сначала
+`/joke`, `/dog`. У бота есть **админка** — отдельный фронтенд (React + Vite, Render Static Site) в репозитории
+`bot-frontend`; с этим репозиторием её связывает только [контракт API](docs/api/admin-api.md). Этот файл — правила для людей и агентов, которые меняют код. Если правило мешает, сначала
 поменяйте его здесь (с причиной), потом код.
 
 ## Команды
@@ -38,11 +39,12 @@ supabase/
     messages/            чтение и запись public.telegram_messages через supabase-js (PostgREST)
     _shared/             HTTP-обработчики функций; папка с «_» не деплоится как функция
     .env.example         шаблон переменных; .env (прод) и .env.local (dev-бот) — в .gitignore
-  migrations/            SQL-миграции базы проекта (supabase migration up / db push)
+  migrations/            SQL-миграции базы проекта (supabase migration up / db push): telegram_messages, message_log
   tests/                 node:test
 scripts/dev/             скрипты задач dev:* (start, stop, tunnel, webhook)
 deno.json                задачи deno task dev:* с описаниями
-docs/                    ТЗ, спецификации, юзкейсы, C4
+docs/                    ТЗ, спецификации, юзкейсы, C4, ER (docs/diagrams/data)
+docs/api/admin-api.md    контракт API админки — источник правды для функций admin-* и фронтенда bot-frontend
 ```
 
 ## Слои
@@ -145,7 +147,9 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
   Адаптер получает готовый клиент и тестируется на Node с подделкой query builder. Сменить способ доступа — заменить адаптер.
   **Типы схемы:** после каждой миграции — `supabase gen types typescript --local > supabase/src/shared/database.types.ts`,
   затем `npm run check` (ловит опечатки в таблицах и колонках).
-  Схема — миграции `supabase/migrations/` (таблица `telegram_messages`, RLS включён, политик нет).
+  Схема — миграции `supabase/migrations/` (таблицы `telegram_messages` и `message_log`, RLS включён, политик нет).
+  Таблицы меняются **только миграциями** (`supabase migration new <имя>`), руками в Studio или `psql` — нет.
+  После миграции обновить [ER-диаграмму](docs/diagrams/data/1-er.md).
 - **Внешние пакеты — только из списка** `ALLOWED_PACKAGES` в `tests/architecture.test.ts` (сейчас
   `npm:@supabase/supabase-js@x.y.z`, точная версия не моложе суток — иначе Deno её не скачает): в `functions/<имя>/index.ts`
   — любой импорт, в `src` — только `import type`. Причина: `_shared` и `src` запускаются в тестах на Node, где спецификаторов
@@ -230,6 +234,17 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 6. Деплой: `npm run deploy`, затем вызов `set-webhook` (обновит меню команд). Строки ручной проверки — в таблицу
    в `README.md`, пройти их в продакшене.
 
+## Админка и её API
+
+- Фронтенд — репозиторий `bot-frontend` (свои `AGENTS.md` и `docs/`). Здесь — только бэкенд для него.
+- **Контракт** — [docs/api/admin-api.md](docs/api/admin-api.md). Меняется сначала контракт, потом функции и фронтенд.
+  ID (`chat_id`, `message_id`, `id`) в JSON — строки: в JavaScript `number` теряет точность после 2^53.
+- Функции `admin-chats`, `admin-messages` (**ещё не написаны**) — как остальные: `index.ts` + обработчик в `_shared/`,
+  `verify_jwt = false` в `config.toml`. Отличие — **CORS**: заголовки `Access-Control-Allow-*` на каждом ответе,
+  включая ошибки, и `OPTIONS` → `204`; иначе браузер со страницы на Render ответ не покажет.
+- Данные — таблица `message_log` (миграция `20261223090513_create_message_log.sql`). Пишет в неё `telegram-webhook`
+  (по ТЗ 05-message-log, **ещё не сделано**), читают только функции админки. Порядок страницы — `sent_at desc, id desc`.
+
 ## Planned evolution
 
 - **Убрать исключение application → presentation.** Юзкейс возвращает результат (модель или ошибку-код),
@@ -239,7 +254,8 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 - Дедупликация `update_id` и кеш справочника валют — в таблице Postgres проекта (сейчас в памяти инстанса функции).
 - **Отдельная роль Postgres для `messages`** — только `insert` и `select` на `telegram_messages`, свой секрет с адресом
   базы вместо ключа `service_role` (сейчас он открывает все таблицы в обход RLS, см. `docs/specs/security.md`).
-- `telegram-webhook` сохраняет входящие сообщения через юзкейс `saveMessage` (сейчас база — только через `messages`).
+- `telegram-webhook` пишет каждое входящее и свой ответ в `message_log` (ТЗ 05-message-log; сейчас база — только через `messages`).
+- Функции `admin-chats`, `admin-messages` по контракту; авторизация админки (сейчас в контракте открытый вопрос).
 - Тест адаптера на живом локальном стеке (сейчас — подделка query builder), пропуск без Docker.
 - Тесты ещё и на Deno (`deno test`), когда Deno будет в CI.
 - Диаграммы: при необходимости перейти с Mermaid на PlantUML (`.puml`) — сейчас Mermaid в `.md`, diff смотрим по `.md`.

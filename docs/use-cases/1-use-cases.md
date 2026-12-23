@@ -4,6 +4,9 @@
 Зелёным выделены юзкейсы из ТЗ [03-joke](../specs/03-joke.md) и [04-dog](../specs/04-dog.md),
 оранжевым — новые юзкейсы функции `messages` из ТЗ [05-messages](../specs/05-messages.md): их выполняет не бот в чате,
 а клиент API (разработчик, скрипт), и данные лежат в Postgres проекта.
+Фиолетовым — журнал переписки и админка из ТЗ [05-message-log](../specs/05-message-log.md) и
+[06-admin-chat-history](../specs/06-admin-chat-history.md); пунктир — в коде бэкенда ещё нет (таблица `message_log` есть,
+фронтенд админки есть в репозитории `bot-frontend`, а записи в журнал и функций `admin-*` пока нет).
 
 ```mermaid
 ---
@@ -12,6 +15,9 @@ title: "01-bot · Диаграмма вариантов использовани
 flowchart LR
   user(["`**Пользователь**
 [Actor]`"])
+  owner(["`**Владелец бота**
+[Actor]
+браузер, админка на Render`"])
   client(["`**Клиент API**
 [Actor]
 разработчик, скрипт;
@@ -28,6 +34,8 @@ Bearer WEBHOOK_SECRET`"])
     hint(["Подсказка формата"])
     uc7(["UC-7 Сохранить сообщение · POST /messages"])
     uc8(["UC-8 Последние сообщения чата · GET /messages"])
+    uc9(["UC-9 Записать переписку в журнал · вход и ответ бота"])
+    uc10(["UC-10 Посмотреть историю переписки · админка"])
   end
 
   weather["`**WeatherAPI.com**
@@ -43,7 +51,7 @@ Bearer WEBHOOK_SECRET`"])
 доставляет ответы и фото`"]
   db[("`**Postgres**
 база проекта Supabase,
-таблица telegram_messages`")]
+telegram_messages, message_log`")]
 
   user --- uc1
   user --- uc2
@@ -53,6 +61,8 @@ Bearer WEBHOOK_SECRET`"])
   user --- uc6
   client --- uc7
   client --- uc8
+  owner --- uc10
+  user -. "каждое сообщение и ответ" .- uc9
 
   hint -. "«extend»: неверный формат или категория" .-> uc5
 
@@ -64,6 +74,8 @@ Bearer WEBHOOK_SECRET`"])
   uc6 -- "sendPhoto по URL" --- telegram
   uc7 -- "insert" --- db
   uc8 -- "select" --- db
+  uc9 -. "insert в message_log" .- db
+  uc10 -. "select из message_log" .- db
 
   classDef actor fill:#08427b,stroke:#052e56,color:#ffffff
   classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#ffffff
@@ -71,7 +83,9 @@ Bearer WEBHOOK_SECRET`"])
   classDef ucNew fill:#d5f0d5,stroke:#2e7d32,stroke-width:2px,color:#000000
   classDef ucDb fill:#ffe9d1,stroke:#ef6c00,stroke-width:2px,color:#000000
   classDef store fill:#438dd5,stroke:#ef6c00,stroke-width:3px,color:#ffffff
-  class user,client actor
+  classDef ucAdmin fill:#f1e4f7,stroke:#7b1fa2,stroke-width:2px,stroke-dasharray:6 3,color:#000000
+  class user,client,owner actor
+  class uc9,uc10 ucAdmin
   class weather,fx,joke,dog,telegram external
   class uc1,uc2,uc3,uc4 uc
   class uc5,uc6,hint ucNew

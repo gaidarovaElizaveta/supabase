@@ -7,7 +7,9 @@ Telegram-бот [@ask_me_something_funny_bot](https://t.me/ask_me_something_funn
 она проверяет секрет и передаёт Update общему коду бота в `supabase/src`. До week 3 бот работал на Render (Node.js + Hono).
 
 - Правила проекта (слои, presenter'ы, функции, секреты, как добавить команду) — [AGENTS.md](AGENTS.md)
-- Документация — [docs](docs/README.md): ТЗ и спецификации, юзкейсы, C4 и deployment (Mermaid + SVG)
+- Документация — [docs](docs/README.md): ТЗ и спецификации, контракт API админки, юзкейсы, C4, deployment и ER (Mermaid + SVG)
+- Админка (история переписки) — отдельный фронтенд в репозитории `bot-frontend` (React + Vite, Render Static Site).
+  Её API в этом репозитории описан [контрактом](docs/api/admin-api.md); функций `admin-chats` / `admin-messages` ещё нет
 
 ## Команды бота
 
@@ -41,9 +43,9 @@ supabase/
     application/              юзкейсы UC-1…UC-8
     adapters/                 клиенты WeatherAPI, Frankfurter, JokeAPI, Dog CEO, Telegram; messageSupabaseClient (база)
     shared/                   ошибки, логгер с маскировкой секретов, модели
-  migrations/                 SQL-миграции базы (таблица telegram_messages)
+  migrations/                 SQL-миграции базы (таблицы telegram_messages и message_log)
   tests/                      node:test, включая architecture.test.ts (правило слоёв)
-docs/                         ТЗ, спецификации, юзкейсы, C4
+docs/                         ТЗ, спецификации, контракт API админки (docs/api), юзкейсы, C4, ER
 scripts/render-diagrams.ts    рендер Mermaid → SVG
 ```
 
@@ -52,6 +54,8 @@ scripts/render-diagrams.ts    рендер Mermaid → SVG
 | `https://<project-ref>.supabase.co/functions/v1/telegram-webhook` | webhook Telegram |
 | `https://<project-ref>.supabase.co/functions/v1/set-webhook` | регистрация webhook (POST + `Authorization: Bearer <WEBHOOK_SECRET>`) |
 | `https://<project-ref>.supabase.co/functions/v1/health` | `200 {"status":"ok"}` |
+| `https://<project-ref>.supabase.co/functions/v1/messages` | UC-7, UC-8: запись и чтение `telegram_messages` (`Authorization: Bearer <WEBHOOK_SECRET>`) |
+| `…/functions/v1/admin-chats`, `…/admin-messages` | *план* — API админки по [контракту](docs/api/admin-api.md), CORS для сайта на Render |
 
 ## Что нужно
 
