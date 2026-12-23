@@ -1,7 +1,9 @@
 # Юзкейсы · Диаграмма вариантов использования
 
 Что пользователь может сделать с ботом и какие внешние системы участвуют в каждом юзкейсе.
-Зелёным выделены новые юзкейсы из ТЗ [03-joke](../specs/03-joke.md) и [04-dog](../specs/04-dog.md).
+Зелёным выделены юзкейсы из ТЗ [03-joke](../specs/03-joke.md) и [04-dog](../specs/04-dog.md),
+оранжевым — новые юзкейсы функции `messages` из ТЗ [05-messages](../specs/05-messages.md): их выполняет не бот в чате,
+а клиент API (разработчик, скрипт), и данные лежат в Postgres проекта.
 
 ```mermaid
 ---
@@ -10,6 +12,10 @@ title: "01-bot · Диаграмма вариантов использовани
 flowchart LR
   user(["`**Пользователь**
 [Actor]`"])
+  client(["`**Клиент API**
+[Actor]
+разработчик, скрипт;
+Bearer WEBHOOK_SECRET`"])
 
   subgraph bot["01-bot"]
     direction TB
@@ -20,6 +26,8 @@ flowchart LR
     uc5(["UC-5 Получить шутку · /joke [категория]"])
     uc6(["UC-6 Получить фото собаки · /dog"])
     hint(["Подсказка формата"])
+    uc7(["UC-7 Сохранить сообщение · POST /messages"])
+    uc8(["UC-8 Последние сообщения чата · GET /messages"])
   end
 
   weather["`**WeatherAPI.com**
@@ -33,6 +41,9 @@ flowchart LR
   telegram["`**Telegram**
 [Actor, внешняя система]
 доставляет ответы и фото`"]
+  db[("`**Postgres**
+база проекта Supabase,
+таблица telegram_messages`")]
 
   user --- uc1
   user --- uc2
@@ -40,6 +51,8 @@ flowchart LR
   user --- uc4
   user --- uc5
   user --- uc6
+  client --- uc7
+  client --- uc8
 
   hint -. "«extend»: неверный формат или категория" .-> uc5
 
@@ -49,21 +62,27 @@ flowchart LR
   uc5 --- joke
   uc6 --- dog
   uc6 -- "sendPhoto по URL" --- telegram
+  uc7 -- "insert" --- db
+  uc8 -- "select" --- db
 
   classDef actor fill:#08427b,stroke:#052e56,color:#ffffff
   classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#ffffff
   classDef uc fill:#dbe9f7,stroke:#5d82a8,color:#000000
   classDef ucNew fill:#d5f0d5,stroke:#2e7d32,stroke-width:2px,color:#000000
-  class user actor
+  classDef ucDb fill:#ffe9d1,stroke:#ef6c00,stroke-width:2px,color:#000000
+  classDef store fill:#438dd5,stroke:#ef6c00,stroke-width:3px,color:#ffffff
+  class user,client actor
   class weather,fx,joke,dog,telegram external
   class uc1,uc2,uc3,uc4 uc
   class uc5,uc6,hint ucNew
+  class uc7,uc8 ucDb
+  class db store
   style bot fill:#ffffff,stroke:#444444,stroke-dasharray:6 4,color:#444444
 ```
 
 🖼 Картинка: [svg/1-use-cases.svg](svg/1-use-cases.svg)
 
-| Юзкейс | Команда | Основной поток | Внешний сервис | Отказ сервиса → ответ |
+| Юзкейс | Команда / запрос | Основной поток | Внешний сервис | Отказ сервиса → ответ |
 |---|---|---|---|---|
 | UC-1 Показать справку | `/start`, `/help` | Приветствие и список команд | — | — |
 | UC-2 Узнать погоду | `/weather <город>` | Погода сейчас | WeatherAPI.com | «Сервис погоды сейчас недоступен…» |
@@ -71,12 +90,16 @@ flowchart LR
 | UC-4 Список валют | `/convert` | Формат и коды валют | Frankfurter | то же |
 | **UC-5 Получить шутку** | `/joke [категория]` | Шутка из одной или двух частей | JokeAPI | «Сервис шуток сейчас недоступен, попробуй позже.» |
 | **UC-6 Получить фото собаки** | `/dog` | Фото картинкой, без подписи | Dog CEO, Telegram | «Сервис с фото собак сейчас недоступен…» / «Не получилось отправить фото…» |
+| **UC-7 Сохранить сообщение** | `POST /functions/v1/messages` | Запись в `telegram_messages`, повтор не перезаписывает | Postgres проекта | `503 {"error":"database"}` |
+| **UC-8 Последние сообщения чата** | `GET /functions/v1/messages?chat_id=…` | До 100 сообщений, новые сначала | Postgres проекта | то же |
 
-Сценарии новых юзкейсов:
+Сценарии юзкейсов:
 
 | Юзкейс | Успех | Отказ |
 |---|---|---|
 | UC-5 `/joke` | [2-joke-success](2-joke-success.md) | [3-joke-failure](3-joke-failure.md) |
 | UC-6 `/dog` | [4-dog-success](4-dog-success.md) | [5-dog-failure](5-dog-failure.md) |
+| UC-7 `POST /messages` | [6-messages-save](6-messages-save.md) | [8-messages-failure](8-messages-failure.md) |
+| UC-8 `GET /messages` | [7-messages-list](7-messages-list.md) | [8-messages-failure](8-messages-failure.md) |
 
 Назад: [Оглавление](../README.md)

@@ -11,7 +11,10 @@ Telegram-бот, который по команде показывает тек�
 
 ## Пользователь
 
-Любой пользователь Telegram, написавший боту. Регистрации, ролей и хранения данных о пользователях нет.
+Любой пользователь Telegram, написавший боту. Регистрации и ролей нет; сам бот сообщения пользователей не сохраняет.
+
+Отдельно от бота есть **клиент API** — разработчик или скрипт, который знает `WEBHOOK_SECRET` и через функцию `messages`
+записывает и читает сообщения чатов в базе (UC-7, UC-8).
 
 ## Команды и юзкейсы
 
@@ -23,6 +26,8 @@ Telegram-бот, который по команде показывает тек�
 | **UC-4** Список валют | `/convert` без аргументов | Формат команды и коды поддерживаемых валют | `application/listCurrencies.ts` → `convertPresenter` |
 | **UC-5** Получить шутку | `/joke [категория]` | Случайная безопасная шутка, при желании из категории | `application/getJoke.ts` → `jokePresenter` |
 | **UC-6** Получить фото собаки | `/dog` | Случайное фото собаки картинкой | `application/getRandomDogPhoto.ts` → `dogPresenter` |
+| **UC-7** Сохранить сообщение | `POST /functions/v1/messages` | Запись сообщения чата в Postgres, дубль не перезаписывается | `application/saveMessage.ts` → `adapters/messageSupabaseClient.ts` |
+| **UC-8** Последние сообщения чата | `GET /functions/v1/messages?chat_id=…` | До 100 сообщений чата, новые сначала | `application/listMessages.ts` → `adapters/messageSupabaseClient.ts` |
 
 Код юзкейсов — в `supabase/src/`. Связь «команда → юзкейс» — в [commandController.ts](../../supabase/src/presentation/telegram/commandController.ts).
 Меню команд в Telegram (`/start`, `/weather`, `/convert`, `/joke`, `/dog`) регистрируется вместе с webhook (функция `set-webhook`).
@@ -100,6 +105,21 @@ Telegram-бот, который по команде показывает тек�
 
 **Источник:** Dog CEO, `GET /api/breeds/image/random`.
 
+### UC-7, UC-8 · Сообщения в базе
+
+Не команды бота, а HTTP API функции `messages` (доступ — `Authorization: Bearer <WEBHOOK_SECRET>`). Подробно — [ТЗ 05-messages](05-messages.md).
+
+```bash
+curl -X POST https://<project-ref>.supabase.co/functions/v1/messages \
+  -H "Authorization: Bearer $WEBHOOK_SECRET" -H "content-type: application/json" \
+  -d '{"chat_id":123,"message_id":1,"first_name":"Иван","text":"Привет","sent_at":1766300000}'
+```
+
+- **UC-7:** `201 {"created":true,…}`; повтор того же `(chat_id, message_id)` → `200 {"created":false,…}`.
+- **UC-8:** `GET …/messages?chat_id=123&limit=20` → `200 {"messages":[…]}`, новые сначала; `limit` 1–100, по умолчанию 20.
+- **Ошибки:** `400` с полем и пояснением (`text: строка не длиннее 4096 символов`), `401` без ключа,
+  `503 {"error":"database"}` при недоступной базе.
+
 ## Поведение в чатах
 
 - В личном чате на любое сообщение, кроме команд бота, приходит ответ по умолчанию:
@@ -149,7 +169,7 @@ Telegram-бот, который по команде показывает тек�
 | Frankfurter | UC-3, UC-4 | без ключа | курсы ЕЦБ, раз в рабочий день; нет RUB |
 | JokeAPI | UC-5 | без ключа | шутки на английском; ~120 запросов в минуту; адрес — `JOKE_API_URL` |
 | Dog CEO | UC-6 | без ключа | картинки на `images.dog.ceo`; адрес — `DOG_API_URL` |
-| Supabase | Хостинг: Edge Functions, Secrets, HTTPS-адрес webhook | проект Supabase; деплой и секреты — через Supabase CLI | лимиты тарифа; инстанс функции живёт недолго (холодный старт) |
+| Supabase | Хостинг: Edge Functions, Secrets, HTTPS-адрес webhook, база Postgres (UC-7, UC-8) | проект Supabase; деплой, секреты и миграции — через Supabase CLI | лимиты тарифа; инстанс функции живёт недолго (холодный старт) |
 
 ## Нефункциональные требования
 
@@ -161,8 +181,9 @@ Telegram-бот, который по команде показывает тек�
 - **Надёжность:** повторная доставка одного и того же сообщения (`update_id`) не приводит к повторному ответу
   (в пределах инстанса функции); ошибка обработки не вызывает повторной доставки — функция всё равно отвечает `200`.
 - **Безопасность:** принимаются только запросы с верным secret token — подробно в [security.md](security.md).
-- **Данные:** бот ничего не хранит, кроме кеша справочника валют в памяти инстанса; база данных Supabase не используется.
+- **Данные:** бот в чатах ничего не хранит, кроме кеша справочника валют в памяти инстанса. Функция `messages` хранит
+  сообщения в таблице `telegram_messages` базы Postgres проекта (через `supabase-js` и PostgREST); таймаут запроса — 8 с.
 
 ---
 
-Связанные документы: [архитектура](architecture.md) · [безопасность](security.md) · [диаграммы](../diagrams/README.md)
+Связанные документы: [архитектура](architecture.md) · [безопасность](security.md) · [ТЗ 05-messages](05-messages.md) · [диаграммы](../diagrams/README.md)

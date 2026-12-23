@@ -53,4 +53,4 @@ sequenceDiagram
 | Telegram: `sendPhoto` вернул ошибку | `commandController` (отправка — забота представления) | ⚠️ Не получилось отправить фото, попробуй ещё раз. | AC-6 |
 | Telegram недоступен совсем | `commandController` | — (некому отправить), только лог | NFR-2 |
 
-Назад: [UC-6 — успех](4-dog-success.md) · [Юзкейсы](1-use-cases.md)
+Назад: [UC-6 — успех](4-dog-success.md) · Дальше: [UC-7 — сохранить сообщение](6-messages-save.md) · [Юзкейсы](1-use-cases.md)

@@ -37,3 +37,23 @@ export interface Conversion {
   date: string | null;
   results: { currency: string; rate: number; value: number }[];
 }
+
+/** Сообщение из чата Telegram — строка таблицы telegram_messages. Ключ — (chatId, messageId). */
+export interface ChatMessage {
+  /** ID чата; у групп отрицательный */
+  chatId: number;
+  /** ID сообщения, уникален только внутри чата */
+  messageId: number;
+  /** без «@»; null — у пользователя нет username */
+  username: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  /** null — сообщение без текста (фото, стикер) */
+  text: string | null;
+  sentAt: Date;
+}
+
+/** Сообщение, уже записанное в базу. */
+export interface StoredChatMessage extends ChatMessage {
+  createdAt: Date;
+}

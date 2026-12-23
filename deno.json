@@ -1,4 +1,5 @@
 {
+  "nodeModulesDir": "none",
   "tasks": {
     "dev:start": {
       "description": "Одна команда: поднять минимальный стек, открыть туннель, обновить webhook dev-бота (если адрес изменился) и запустить функции с hot reload",
@@ -9,8 +10,8 @@
       "command": "deno run --allow-run --allow-read --allow-write=.dev scripts/dev/stop.ts"
     },
     "dev:stack:start": {
-      "description": "Поднять только нужные контейнеры Supabase: Postgres и шлюз Kong. Остальные сервисы выключены через -x",
-      "command": "supabase start -x gotrue,realtime,storage-api,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor"
+      "description": "Поднять только нужные контейнеры Supabase: Postgres, шлюз Kong и PostgREST (REST API базы для supabase-js). Остальные сервисы выключены через -x",
+      "command": "supabase start -x gotrue,realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor"
     },
     "dev:stack:stop": {
       "description": "Остановить контейнеры Supabase (без туннеля)",

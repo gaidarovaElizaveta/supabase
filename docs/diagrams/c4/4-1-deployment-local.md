@@ -1,7 +1,8 @@
 # C4 · Deployment — машина разработчика (локальный стек)
 
 Локально бот работает в Docker: Supabase CLI поднимает минимальный стек (Postgres, шлюз Kong, Edge Runtime
-с функциями и hot reload). Telegram достаёт до ноутбука через быстрый туннель cloudflared. Локально отвечает
+с функциями и hot reload). Postgres хранит таблицу `telegram_messages` для функции `messages`; таблица создаётся
+миграцией `supabase migration up --local`. Функция ходит в неё через PostgREST (`/rest/v1` за Kong) с помощью `supabase-js`. Telegram достаёт до ноутбука через быстрый туннель cloudflared. Локально отвечает
 **отдельный dev-бот** со своим токеном из `supabase/functions/.env.local` — webhook основного бота смотрит
 в облако ([production](4-2-deployment-production.md)) и локально не меняется.
 
@@ -38,17 +39,28 @@ PID и адрес туннеля, лог;
       direction TB
       kong["`**Kong**
 [Container: API gateway]
-127.0.0.1:54321, маршрут /functions/v1/*`"]
+127.0.0.1:54321, маршруты
+/functions/v1/* и /rest/v1/*`"]
       edge["`**Edge Runtime**
 [Container: Deno]
-telegram-webhook, set-webhook, health;
+telegram-webhook, set-webhook, health, messages;
 hot reload, env из .env.local`"]
+      rest["`**PostgREST**
+[Container]
+REST API базы`"]
       db[("`**Postgres**
 [Container]
-боту пока не нужен, обязателен для стека`")]
+127.0.0.1:54322 · telegram_messages
+(из supabase/migrations)`")]
     end
+    pgadmin["`**pgAdmin / psql**
+[инструмент разработчика]
+просмотр таблиц`"]
+    curl["`**curl**
+POST / GET /functions/v1/messages
+с Bearer WEBHOOK_SECRET`"]
     off["`Выключены (-x в dev:stack:start):
-auth, rest, realtime, storage, imgproxy,
+auth, realtime, storage, imgproxy,
 studio, pg-meta, mailpit, analytics, vector, pooler`"]
   end
 
@@ -68,11 +80,23 @@ studio, pg-meta, mailpit, analytics, vector, pooler`"]
   kong -- "/functions/v1/telegram-webhook" --> edge
   edge -- "`sendMessage / sendPhoto
 [HTTPS, токен dev-бота]`" --> devbot
+  task -. "supabase migration up --local" .-> db
+  curl -- "HTTP 127.0.0.1:54321" --> kong
+  kong -- "/functions/v1/messages" --> edge
+  edge -- "`messages: supabase-js
+[SUPABASE_URL = http://kong:8000]`" --> kong
+  kong -- "/rest/v1/*" --> rest
+  rest -- "SQL" --> db
+  pgadmin -- "127.0.0.1:54322, postgres" --> db
 
   classDef container fill:#438dd5,stroke:#3c7fc0,color:#ffffff
   classDef external fill:#8a8a8a,stroke:#6b6b6b,color:#ffffff
   classDef muted fill:#f5f5f5,stroke:#bbbbbb,color:#888888,stroke-dasharray:4 3
-  class task,env,state,tunnel,kong,edge,db container
+  classDef containerDb fill:#438dd5,stroke:#ef6c00,stroke-width:4px,color:#ffffff
+  classDef tool fill:#ffffff,stroke:#ef6c00,stroke-width:2px,color:#333333
+  class task,env,state,tunnel,kong,edge container
+  class db,rest containerDb
+  class pgadmin,curl tool
   class devbot,cf external
   class off muted
   style mac fill:#ffffff,stroke:#444444,stroke-dasharray:6 4,color:#444444
@@ -86,7 +110,8 @@ studio, pg-meta, mailpit, analytics, vector, pooler`"]
 | `deno task dev:start` | Проверяет Docker и `.env.local`, затем `dev:stack:start` → туннель → webhook → `dev:functions` | `deno.json`, `scripts/dev/*.ts` |
 | Docker: Kong | Шлюз Supabase на `127.0.0.1:54321`, единственный вход в стек; тот же путь `/functions/v1/…`, что и в облаке | `supabase start -x …` в `deno.json` |
 | Docker: Edge Runtime | Все функции из `supabase/config.toml`, перезагрузка при изменении кода | `supabase functions serve --env-file supabase/functions/.env.local` |
-| Docker: Postgres | Обязательная часть стека; таблиц у бота пока нет | — |
+| Docker: PostgREST | REST API базы для `supabase-js`; Kong передаёт ему `/rest/v1/…`. Версию CLI берёт из `supabase/.temp/rest-version`, если файл есть | включён: его нет в списке `-x` |
+| Docker: Postgres | Таблица `telegram_messages` для функции `messages`; снаружи — `127.0.0.1:54322` (pgAdmin, `psql`, пользователь и пароль `postgres`) | `supabase migration up --local` применяет `supabase/migrations/*.sql` |
 | cloudflared | Быстрый туннель без аккаунта, живёт в фоне между запусками `dev:start` | PID и адрес в `.dev/`; остановка — `deno task dev:stop` |
 | dev-бот | Webhook указывает на `https://‹туннель›/functions/v1/telegram-webhook` с секретом из `.env.local` | Перерегистрируется только при смене адреса туннеля (`dev:webhook --force` — всегда) |
 
@@ -94,4 +119,4 @@ studio, pg-meta, mailpit, analytics, vector, pooler`"]
 `supabase secrets set --env-file supabase/functions/.env`), см. [production](4-2-deployment-production.md).
 Тесты (`npm test`) Docker не требуют.
 
-Назад: [Компоненты UC-6](3-6-components-dog.md) · Дальше: [Deployment — production](4-2-deployment-production.md)
+Назад: [Компоненты UC-7, UC-8](3-7-components-messages.md) · Дальше: [Deployment — production](4-2-deployment-production.md)

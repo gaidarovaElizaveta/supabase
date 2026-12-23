@@ -75,4 +75,4 @@ sendMessage(dogPresenter.sendFailed())`" --> tgClient
 | D-1, D-3 | фото отправляет presentation; ошибку sendPhoto ловит контроллер |
 | D-4 | ссылки не с images.dog.ceo → DOG_UNAVAILABLE |
 
-Назад: [UC-5](3-5-components-joke.md) · Дальше: [Deployment — машина разработчика](4-1-deployment-local.md)
+Назад: [UC-5](3-5-components-joke.md) · Дальше: [UC-7, UC-8 — функция messages](3-7-components-messages.md)

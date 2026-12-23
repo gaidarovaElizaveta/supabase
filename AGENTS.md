@@ -18,7 +18,7 @@ npm run docs:diagrams  # перерисовать SVG из Mermaid в docs/
 ```bash
 deno task dev:start        # одна команда: стек в Docker + туннель + webhook dev-бота + функции с hot reload
 deno task dev:stop         # остановить туннель и контейнеры
-deno task dev:stack:start  # только минимальный стек Supabase (Postgres + Kong)
+deno task dev:stack:start  # только минимальный стек Supabase (Postgres + Kong + PostgREST)
 deno task dev:stack:stop   # остановить контейнеры Supabase
 deno task dev:tunnel       # открыть/переиспользовать туннель cloudflared, вывести адрес
 deno task dev:webhook      # webhook dev-бота → туннель, если адрес изменился (--force — всегда)
@@ -30,13 +30,15 @@ deno task dev:functions    # supabase functions serve с supabase/functions/.env
 ```
 supabase/
   config.toml            функции и их verify_jwt — источник правды для деплоя
-  src/                   общий код бота: слои ниже + composition root bot.ts, config.ts
+  src/                   общий код: слои ниже + composition root bot.ts (бот), messageService.ts (функция messages), config.ts
   functions/
     telegram-webhook/    POST от Telegram: проверка секрета, разбор запроса → bot.handleUpdate
     set-webhook/         регистрация webhook в Telegram (повторный вызов безопасен)
     health/              GET → 200 {"status":"ok"}
+    messages/            чтение и запись public.telegram_messages через supabase-js (PostgREST)
     _shared/             HTTP-обработчики функций; папка с «_» не деплоится как функция
     .env.example         шаблон переменных; .env (прод) и .env.local (dev-бот) — в .gitignore
+  migrations/            SQL-миграции базы проекта (supabase migration up / db push)
   tests/                 node:test
 scripts/dev/             скрипты задач dev:* (start, stop, tunnel, webhook)
 deno.json                задачи deno task dev:* с описаниями
@@ -47,12 +49,12 @@ docs/                    ТЗ, спецификации, юзкейсы, C4
 
 | Слой | Папка | Что делает | Чего не делает |
 |---|---|---|---|
-| **Edge Functions** | `supabase/functions/` | Весь HTTP: метод, заголовок `X-Telegram-Bot-Api-Secret-Token`, `Authorization` у `set-webhook`, лимит тела, JSON → `Update`. Чтение окружения (`Deno.env`) | Логики бота нет: вызывают `createBot(config, logger).handleUpdate` / `.registerWebhook` |
+| **Edge Functions** | `supabase/functions/` | Весь HTTP: метод, заголовок `X-Telegram-Bot-Api-Secret-Token`, `Authorization` у `set-webhook` и `messages`, лимит тела, JSON → `Update` / вход юзкейса, код ошибки → HTTP-статус. Чтение окружения (`Deno.env`), создание клиента `supabase-js` | Логики бота и запросов к таблицам нет: вызывают `createBot(…)` / `createMessageService(…)` |
 | **Presentation** | `supabase/src/presentation/` | Только маршрутизация «команда → юзкейс» (`commandController.ts`) и разбор аргументов (`parseCommand.ts`), отправка ответа (`sendMessage` / `sendPhoto`), регистрация webhook (`webhookSetup.ts`). **Presenter'ы** (`telegram/presenters/`) — все тексты ответов | Не разбирает HTTP, не ходит во внешние API, не проверяет бизнес-правила |
 | **Application** | `supabase/src/application/` | Юзкейсы: один файл = один юзкейс = одна задача пользователя. Бизнес-правила и валидация, вызов адаптеров, вызов presenter'а своей команды | Не знает про Telegram API, HTTP, формат ответов внешних API; сам текст не пишет |
-| **Adapters** | `supabase/src/adapters/` | Клиенты внешних API (WeatherAPI, Frankfurter, JokeAPI, Dog CEO, Telegram) и общий `httpClient`. DTO → модель, ошибки → `AppError` с кодом | Нет бизнес-логики и текстов для пользователя |
+| **Adapters** | `supabase/src/adapters/` | Клиенты внешних API (WeatherAPI, Frankfurter, JokeAPI, Dog CEO, Telegram) и общий `httpClient`; доступ к базе `messageSupabaseClient.ts` (supabase-js). DTO / строка базы → модель, ошибки → `AppError` с кодом | Нет бизнес-логики и текстов для пользователя |
 | **Shared** | `supabase/src/shared/` | `errors.ts` (`AppError` + `ErrorCode`), `logger.ts` (маскирует секреты), `models.ts` (типы) | Не импортирует слои |
-| Composition root | `supabase/src/bot.ts`, `supabase/src/config.ts` | Сборка слоёв (`createBot`), конфигурация из объекта окружения (`loadConfig(env)`) | Не читает `Deno.env` сам — окружение передаёт функция |
+| Composition root | `supabase/src/bot.ts`, `supabase/src/messageService.ts`, `supabase/src/config.ts` | Сборка слоёв (`createBot`; `createMessageService({ db })` для функции `messages`), конфигурация из объекта окружения (`loadConfig(env)`) | Не читает `Deno.env` сам — окружение передаёт функция |
 
 Юзкейсы:
 
@@ -64,6 +66,12 @@ docs/                    ТЗ, спецификации, юзкейсы, C4
 | UC-4 listCurrencies | `/convert` | `application/listCurrencies.ts` | `convertPresenter` |
 | UC-5 getJoke | `/joke [категория]` | `application/getJoke.ts` | `jokePresenter` |
 | UC-6 getRandomDogPhoto | `/dog` | `application/getRandomDogPhoto.ts` | `dogPresenter` |
+| UC-7 saveMessage | `POST /messages` | `application/saveMessage.ts` | — (ответ собирает Edge Function) |
+| UC-8 listMessages | `GET /messages` | `application/listMessages.ts` | — (ответ собирает Edge Function) |
+
+UC-7 и UC-8 не ходят в Telegram и presenter'ов не используют: возвращают модель (`ChatMessage`) или кидают
+`AppError`, а Edge Function переводит их в JSON и HTTP-статус. Так же в будущем должны работать все юзкейсы
+(см. «Planned evolution»).
 
 Ответы вне команд (ответ по умолчанию, непредвиденная ошибка) — `defaultPresenter`, его вызывает контроллер.
 
@@ -79,7 +87,8 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
   `application` не импортирует ничего из `presentation`, кроме исключения ниже.
 - Слои связываются в `supabase/src/bot.ts`: зависимости передаются параметрами фабрик (`create…({ client, logger })`).
   Presentation получает юзкейсы и клиент Telegram параметрами, а не импортом.
-- Edge Functions импортируют из `src` только `bot.ts`, `config.ts`, `shared/` и **типы** presentation.
+- Edge Functions импортируют из `src` только composition root (`bot.ts`, `messageService.ts`), `config.ts`, `shared/`
+  и **типы** presentation.
 - Общий код `src/` не зависит от рантайма: никаких `Deno.*`, `node:*`, HTTP-фреймворков и внешних модулей — только
   Web API (`fetch`, `URL`, `crypto`). Поэтому он одинаково работает в Supabase и в тестах на Node.
 - Импорты — с расширением `.ts`; импорт только типов — через `import type` (иначе Node не запустит тесты).
@@ -122,12 +131,25 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 | `telegram-webhook` | POST | заголовок `X-Telegram-Bot-Api-Secret-Token` = `WEBHOOK_SECRET`, иначе 401 | Update → `handleUpdate`; 200 после обработки, даже при ошибке — чтобы Telegram не повторял |
 | `set-webhook` | POST | `Authorization: Bearer <WEBHOOK_SECRET>`, иначе 401 | `setWebhook` на адрес `telegram-webhook` + меню команд. Повторный вызов безопасен: тот же адрес и секрет, `drop_pending_updates: false` |
 | `health` | GET | открыта | `200 {"status":"ok"}` — без конфигурации, секретов и внешних вызовов |
+| `messages` | GET, POST | `Authorization: Bearer <WEBHOOK_SECRET>`, иначе 401 | `GET ?chat_id=&limit=` — последние сообщения чата (limit 1–100, по умолчанию 20); `POST` JSON `{chat_id, message_id, username?, first_name?, last_name?, text?, sent_at}` → 201, повтор → 200 `created:false`. 400 — неверный ввод, 503 — сбой базы (подробности только в лог) |
 
-- **`verify_jwt = false` для всех трёх — в `supabase/config.toml`**, а не только флагом `--no-verify-jwt`:
+- **`verify_jwt = false` для всех функций — в `supabase/config.toml`**, а не только флагом `--no-verify-jwt`:
   Telegram не умеет присылать JWT, а `health` должна открываться без ключей. Подлинность проверяет сам код.
 - Новая функция: папка `supabase/functions/<имя>/index.ts` с `Deno.serve(handler)`, обработчик — в `_shared/`
   (чтобы тестировать его без Deno), запись `[functions.<имя>]` с `verify_jwt` в `config.toml`.
 - Update обрабатывается **до** ответа: после ответа инстанс могут остановить. Таймаут внешних API — 8 с.
+- **База данных — только из функции `messages`, через SDK `supabase-js` и PostgREST** (способ 3 из курса; прямой драйвер
+  `pg` не используем). Цепочка: `functions/messages/index.ts` (`createClient<Database>(SUPABASE_URL,
+  SUPABASE_SERVICE_ROLE_KEY)`) → `createMessageService({ client })` → юзкейсы UC-7/UC-8 → `adapters/messageSupabaseClient.ts`.
+  Весь доступ к таблицам — только в адаптере, SQL в коде нет; обработчик `_shared/messages.ts` — только HTTP.
+  Адаптер получает готовый клиент и тестируется на Node с подделкой query builder. Сменить способ доступа — заменить адаптер.
+  **Типы схемы:** после каждой миграции — `supabase gen types typescript --local > supabase/src/shared/database.types.ts`,
+  затем `npm run check` (ловит опечатки в таблицах и колонках).
+  Схема — миграции `supabase/migrations/` (таблица `telegram_messages`, RLS включён, политик нет).
+- **Внешние пакеты — только из списка** `ALLOWED_PACKAGES` в `tests/architecture.test.ts` (сейчас
+  `npm:@supabase/supabase-js@x.y.z`, точная версия не моложе суток — иначе Deno её не скачает): в `functions/<имя>/index.ts`
+  — любой импорт, в `src` — только `import type`. Причина: `_shared` и `src` запускаются в тестах на Node, где спецификаторов
+  `npm:` нет, а `import type` Node стирает целиком. `deno.json` → `nodeModulesDir: "none"`: `deno check` берёт пакеты из кеша Deno.
 - Память инстанса (дедупликация `update_id`, кеш валют, имя бота) живёт до холодного старта — это оптимизация,
   а не хранилище.
 
@@ -142,6 +164,8 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 - Локально — те же имена переменных в `supabase/functions/.env.local`, но значения **dev-бота** (свой токен и свой
   `WEBHOOK_SECRET`). Токен основного бота локально не используется.
 - `SUPABASE_URL` Supabase задаёт сам; из него строится адрес webhook (`…/functions/v1/telegram-webhook`).
+- `SUPABASE_SERVICE_ROLE_KEY` (ключ, обходит RLS) Supabase тоже задаёт сам — и в облаке, и в `functions serve`. Нужен только
+  `messages`; без него функция отвечает `500 {"error":"configuration"}`. Логгер его маскирует, наружу он не уходит.
 - Необязательные: `JOKE_API_URL`, `DOG_API_URL` — для проверки «сервис недоступен».
 - Секреты не коммитятся никогда и не печатаются в лог (логгер заменяет их на `***`).
 
@@ -162,8 +186,9 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 - `deno task dev:start` (`scripts/dev/start.ts`): проверяет Docker и `.env.local` → `dev:stack:start` →
   туннель → webhook → `dev:functions`. Ctrl+C останавливает только функции; стек и туннель остаются,
   поэтому повторный запуск быстрый и webhook не меняет. Всё остановить — `deno task dev:stop`.
-- **Минимум сервисов:** `dev:stack:start` = `supabase start -x …` — запущены только Postgres и Kong (шлюз на
-  `127.0.0.1:54321`), остальные сервисы стека выключены. Функции поднимает `supabase functions serve`
+- **Минимум сервисов:** `dev:stack:start` = `supabase start -x …` — запущены только Postgres, Kong (шлюз на
+  `127.0.0.1:54321`) и PostgREST (нужен `supabase-js`), остальные сервисы стека выключены. Если CLI не может скачать
+  образ PostgREST версии из `supabase/.temp/rest-version` (её пишет `supabase link`), переименуйте этот файл. Функции поднимает `supabase functions serve`
   (контейнер edge-runtime) с `--env-file supabase/functions/.env.local`.
 - **Туннель:** быстрый туннель cloudflared (без аккаунта) на `127.0.0.1:54321`, работает в фоне, PID и адрес —
   в `.dev/` (в `.gitignore`). Адрес меняется при каждом новом запуске cloudflared; новое имя появляется в DNS
@@ -190,6 +215,9 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
 | D-11 | Таймауты и повторы | Таймаут внешних вызовов 8 с, повторов нет; Telegram получает `200 OK` после обработки (на Supabase работа после ответа ненадёжна) |
 | D-12 | Проверка отказов | Адреса `JOKE_API_URL`, `DOG_API_URL` настраиваются — для AC «неверный адрес в настройках» |
 
+Решения по функции `messages` (M-1…M-12: доступ к данным на стороне сервиса, слои, supabase-js, дубли, доступ, типы схемы) — в
+[ТЗ 05-messages](docs/specs/05-messages.md#7-решения-дизайн-ревью).
+
 ## Как добавить команду
 
 1. ТЗ — в `docs/specs/`; выписать неясности, решения — в таблицу выше.
@@ -209,5 +237,9 @@ functions/*  →  src/bot.ts, src/config.ts  →  presentation  →  application
   переедет в presentation.
 - Повтор запроса к внешним API при сетевой ошибке (1 повтор с задержкой) — если сбои станут заметны.
 - Дедупликация `update_id` и кеш справочника валют — в таблице Postgres проекта (сейчас в памяти инстанса функции).
+- **Отдельная роль Postgres для `messages`** — только `insert` и `select` на `telegram_messages`, свой секрет с адресом
+  базы вместо ключа `service_role` (сейчас он открывает все таблицы в обход RLS, см. `docs/specs/security.md`).
+- `telegram-webhook` сохраняет входящие сообщения через юзкейс `saveMessage` (сейчас база — только через `messages`).
+- Тест адаптера на живом локальном стеке (сейчас — подделка query builder), пропуск без Docker.
 - Тесты ещё и на Deno (`deno test`), когда Deno будет в CI.
 - Диаграммы: при необходимости перейти с Mermaid на PlantUML (`.puml`) — сейчас Mermaid в `.md`, diff смотрим по `.md`.

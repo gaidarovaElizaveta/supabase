@@ -22,6 +22,9 @@ export const ErrorCode = Object.freeze({
   JOKE_UNAVAILABLE: 'JOKE_UNAVAILABLE',
   // UC-6 фото собак
   DOG_UNAVAILABLE: 'DOG_UNAVAILABLE',
+  // Сообщения в базе (функция messages): data.field — поле, data.max — предел
+  MESSAGE_FIELD_INVALID: 'MESSAGE_FIELD_INVALID',
+  DATABASE_UNAVAILABLE: 'DATABASE_UNAVAILABLE',
 } as const);
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

@@ -21,6 +21,11 @@ export interface Config {
   webhookSecret: string;
   /** https://<ref>.supabase.co — Supabase задаёт сам; из него строится адрес webhook. */
   supabaseUrl: string | null;
+  /**
+   * Ключ service_role (SUPABASE_SERVICE_ROLE_KEY) — Supabase задаёт сам. Нужен только функции messages:
+   * с ним supabase-js ходит в PostgREST. Обходит RLS, поэтому живёт только на сервере.
+   */
+  supabaseServiceRoleKey: string | null;
   /** Адреса внешних API без ключа. Переопределяются для проверки отказов (AC «неверный адрес»). */
   jokeApiUrl: string;
   dogApiUrl: string;
@@ -58,12 +63,15 @@ export function loadConfig(env: Env): Config {
   registerSecret(telegramToken);
   registerSecret(weatherApiKey);
   registerSecret(webhookSecret);
+  const supabaseServiceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+  registerSecret(supabaseServiceRoleKey ?? undefined);
 
   return Object.freeze({
     telegramToken,
     weatherApiKey,
     webhookSecret,
     supabaseUrl: env.SUPABASE_URL?.trim().replace(/\/+$/, '') || null,
+    supabaseServiceRoleKey,
     jokeApiUrl: env.JOKE_API_URL?.trim() || 'https://v2.jokeapi.dev',
     dogApiUrl: env.DOG_API_URL?.trim() || 'https://dog.ceo/api',
     httpTimeoutMs: 8_000,

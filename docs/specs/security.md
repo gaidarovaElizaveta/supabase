@@ -1,7 +1,7 @@
 # Спецификация: безопасность канала Telegram ↔ бот
 
 Цель — быть уверенными, что запрос на webhook отправил именно Telegram, что его никто не прочитал и не подменил по пути,
-и что перерегистрировать webhook может только владелец бота.
+и что перерегистрировать webhook может только владелец бота. Отдельно — как защищены функция `messages` и база Postgres.
 
 ## «Договор» между Telegram и приложением
 
@@ -28,7 +28,7 @@ flowchart LR
 
 По умолчанию Supabase пускает к Edge Function только запросы с JWT проекта (`anon` или ключ пользователя) в `Authorization`.
 Telegram такой заголовок прислать не может: в `setWebhook` задаются только адрес и `secret_token`. Поэтому проверка JWT
-выключена у всех трёх функций в [`supabase/config.toml`](../../supabase/config.toml) — в конфиге, а не только флагом
+выключена у всех функций в [`supabase/config.toml`](../../supabase/config.toml) — в конфиге, а не только флагом
 `--no-verify-jwt`, чтобы обычный `supabase functions deploy` её не включил. Взамен функции проверяют доступ сами:
 
 | Функция | Кто вызывает | Проверка |
@@ -36,6 +36,7 @@ Telegram такой заголовок прислать не может: в `set
 | `telegram-webhook` | Telegram | `POST` и заголовок `X-Telegram-Bot-Api-Secret-Token` = `WEBHOOK_SECRET`, иначе `401` |
 | `set-webhook` | разработчик (`curl`) | `POST` и `Authorization: Bearer <WEBHOOK_SECRET>`, иначе `401` (или `405`) |
 | `health` | кто угодно | проверки нет: ответ `{"status":"ok"}` не содержит секретов, функция не читает конфигурацию и никуда не ходит |
+| `messages` | клиент API (`curl`, скрипт) | `GET` / `POST` и `Authorization: Bearer <WEBHOOK_SECRET>`, иначе `401` (или `405`) |
 
 ## Уровни защиты
 
@@ -50,6 +51,10 @@ Telegram такой заголовок прислать не может: в `set
 | 7 | Экранирование HTML во всех ответах | Инъекции разметки через ввод пользователя / ответы API |
 | 8 | **Секретов нет в репозитории**: только Supabase Secrets; `supabase/functions/.env` в `.gitignore` | Утечка через git |
 | 9 | Логгер маскирует секреты, URL с ключами не попадают в ошибки; ответы функций секретов не содержат | Утечка секретов в логах (Dashboard → Edge Functions → Logs) и ответах |
+| 10 | **`messages` только с `Bearer WEBHOOK_SECRET`**, лимит тела 256 КБ, проверка полей до обращения к базе | Чужая запись и чтение сообщений, мусор в базе |
+| 11 | **SQL в коде нет**: запросы собираются методами `supabase-js`, значения уходят данными, SQL строит PostgREST | SQL-инъекции через поля сообщения |
+| 12 | **RLS на `telegram_messages` без политик**; ключ `service_role` — только в окружении функции | Чтение и запись таблицы через REST API Supabase с публичным anon-ключом |
+| 13 | Ошибка базы → `503 {"error":"database"}` без подробностей; ключ `service_role` в логе замаскирован | Утечка ключа и структуры базы |
 
 ## Почему нет проверки IP Telegram
 
@@ -73,6 +78,7 @@ Telegram не умеет предъявлять клиентский серти�
 | `WEATHER_API_KEY` | ключ WeatherAPI.com | WeatherAPI и мы |
 | `WEBHOOK_SECRET` | «печать» webhook (`secret_token`) и ключ к `set-webhook` | Telegram и мы |
 | `SUPABASE_URL` | адрес проекта, из него строится адрес webhook; не секрет | задаёт Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | ключ `service_role`: доступ ко всем таблицам через PostgREST **в обход RLS**; нужен только функции `messages`. Никогда не уходит на клиент, логгер его маскирует | задаёт Supabase |
 
 - **Код секретов не хранит и не создаёт.** `supabase/src/config.ts` получает объект окружения (`Deno.env.toObject()`)
   и файлы не открывает.
@@ -89,6 +95,13 @@ Telegram не умеет предъявлять клиентский серти�
   и [functions.test.ts](../../supabase/tests/functions.test.ts).
 - **В логах** значения секретов заменяются маской (`registerSecret` в `shared/logger.ts`); `HttpError` не включает URL, где бывает токен.
 
+## База данных: известный риск
+
+Функция `messages` ходит в PostgREST с ключом `service_role`: он обходит RLS и открывает все таблицы схемы `public`.
+Ошибка в коде функции могла бы затронуть не только `telegram_messages`. Сейчас это компенсируют то, что ключ есть только
+в окружении функции, и то, что весь доступ к базе — в одном адаптере (`messageSupabaseClient.ts`). План — более узкий
+доступ: отдельная роль с `insert` и `select` только на `telegram_messages` (AGENTS.md, «Planned evolution»).
+
 ## Ротация секрета
 
 1. Сгенерировать новый `WEBHOOK_SECRET`: `openssl rand -base64 48 | tr -d "=+/\n" | cut -c1-48`,
@@ -103,6 +116,7 @@ Telegram не умеет предъявлять клиентский серти�
 
    В ответе `{"ok":true,…}`. Между шагами 1 и 2 Telegram ещё присылает старый секрет и получает `401`; эти обновления
    он повторит и доставит после шага 2.
+3. Передать новый секрет клиентам функции `messages`: со старым они получают `401`.
 
 `TELEGRAM_TOKEN` меняется через @BotFather (`/revoke`), `WEATHER_API_KEY` — в кабинете WeatherAPI; после замены —
 `supabase secrets set …`, для нового `TELEGRAM_TOKEN` затем ещё раз `POST set-webhook`.
@@ -127,4 +141,4 @@ Telegram не умеет предъявлять клиентский серти�
 
 ---
 
-Связанные документы: [архитектура](architecture.md) · [функциональная спецификация](functional.md) · [диаграммы](../diagrams/README.md)
+Связанные документы: [архитектура](architecture.md) · [функциональная спецификация](functional.md) · [ТЗ 05-messages](05-messages.md) · [диаграммы](../diagrams/README.md)

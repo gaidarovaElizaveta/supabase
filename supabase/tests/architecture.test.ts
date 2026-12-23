@@ -2,7 +2,7 @@
  * Правила из AGENTS.md, которые проверяет код:
  *   - слои supabase/src: presentation → application → adapters, все могут импортировать shared;
  *     временное исключение: application → presentation/telegram/presenters/*;
- *   - Edge Functions импортируют из src только composition root (bot.ts, config.ts), shared
+ *   - Edge Functions импортируют из src только composition root (bot.ts, messageService.ts, config.ts), shared
  *     и типы presentation; общий код не знает про Deno и HTTP-фреймворки;
  *   - presenter'ы названы <команда>Presenter.ts; юзкейсы и адаптеры не пишут текстов.
  */
@@ -50,7 +50,8 @@ test('импорты между слоями src идут только в раз
   const violations: string[] = [];
   for (const layer of LAYERS) {
     for (const file of filesIn(path.join(SRC, layer))) {
-      for (const { target } of importsOf(file)) {
+      for (const { target, spec } of importsOf(file)) {
+        if (!spec.startsWith('.')) continue; // пакеты проверяет тест «общий код не зависит от рантайма»
         const targetLayer = layerOf(target);
         if (targetLayer === layer) continue;
         if (targetLayer && ALLOWED[layer].includes(targetLayer)) continue;
@@ -62,12 +63,23 @@ test('импорты между слоями src идут только в раз
   assert.deepEqual(violations, []);
 });
 
-test('Edge Functions: из src — только bot.ts, config.ts, shared и типы presentation', () => {
-  const allowed = [path.join(SRC, 'bot.ts'), path.join(SRC, 'config.ts')];
+/**
+ * Внешние пакеты — только из списка и с точной версией: в точках входа functions/<имя>/index.ts — любой импорт,
+ * в src — только `import type` (Node при запуске тестов стирает его целиком, а deno check проверяет типы).
+ * _shared и src тестируются на Node, где спецификаторов npm: нет.
+ */
+const ALLOWED_PACKAGES = /^npm:@supabase\/supabase-js@\d+\.\d+\.\d+$/;
+const isEntrypoint = (file: string) =>
+  path.basename(file) === 'index.ts' && !rel(file).startsWith(path.join('functions', '_shared'));
+
+test('Edge Functions: из src — только composition root, config.ts, shared и типы presentation', () => {
+  const allowed = ['bot.ts', 'messageService.ts', 'config.ts'].map((f) => path.join(SRC, f));
   const violations: string[] = [];
   for (const file of filesIn(FUNCTIONS)) {
     for (const { target, typeOnly, spec } of importsOf(file)) {
-      if (!spec.startsWith('.')) violations.push(`${rel(file)} → ${spec} (внешний модуль)`);
+      if (!spec.startsWith('.') && !(isEntrypoint(file) && ALLOWED_PACKAGES.test(spec))) {
+        violations.push(`${rel(file)} → ${spec} (внешний модуль)`);
+      }
       if (!target.startsWith(SRC + path.sep)) continue;
       if (allowed.includes(target) || layerOf(target) === 'shared') continue;
       if (typeOnly && layerOf(target) === 'presentation') continue;
@@ -83,7 +95,9 @@ test('общий код (src) не зависит от рантайма и HTTP:
     assert.doesNotMatch(code, /\bDeno\./, rel(file));
     // Входящий HTTP — забота Edge Functions; исходящие вызовы (fetch) есть только у адаптеров.
     if (layerOf(file) !== 'adapters') assert.doesNotMatch(code, /\b(Request|Response|fetch)\b/, rel(file));
-    for (const { spec } of importsOf(file)) assert.ok(spec.startsWith('.'), `${rel(file)} → ${spec}`);
+    for (const { spec, typeOnly } of importsOf(file)) {
+      assert.ok(spec.startsWith('.') || (typeOnly && ALLOWED_PACKAGES.test(spec)), `${rel(file)} → ${spec}`);
+    }
   }
 });
 

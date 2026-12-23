@@ -25,20 +25,23 @@ Frankfurter берёт курсы ЕЦБ: обновляются раз в ра�
 
 ```
 supabase/
-  config.toml                 три функции, verify_jwt = false у каждой
+  config.toml                 четыре функции, verify_jwt = false у каждой
   functions/
     telegram-webhook/index.ts POST от Telegram → проверка X-Telegram-Bot-Api-Secret-Token → общий код
     set-webhook/index.ts      регистрирует webhook на адрес telegram-webhook (повторный вызов безопасен)
     health/index.ts           GET → 200 {"status":"ok"}
+    messages/index.ts         чтение и запись таблицы telegram_messages (supabase-js → PostgREST)
     _shared/                  HTTP-обработчики функций (тестируются без Deno)
     .env.example              шаблон секретов
   src/                        общий код бота (TypeScript, без зависимостей)
-    bot.ts                    composition root: собирает слои
+    bot.ts                    composition root бота: собирает слои
+    messageService.ts         composition root функции messages: юзкейсы UC-7, UC-8 + адаптер Postgres
     config.ts                 конфигурация из окружения
     presentation/telegram/    маршрутизация команд, разбор аргументов, presenter'ы (тексты)
-    application/              юзкейсы UC-1…UC-6
-    adapters/                 клиенты WeatherAPI, Frankfurter, JokeAPI, Dog CEO, Telegram
+    application/              юзкейсы UC-1…UC-8
+    adapters/                 клиенты WeatherAPI, Frankfurter, JokeAPI, Dog CEO, Telegram; messageSupabaseClient (база)
     shared/                   ошибки, логгер с маскировкой секретов, модели
+  migrations/                 SQL-миграции базы (таблица telegram_messages)
   tests/                      node:test, включая architecture.test.ts (правило слоёв)
 docs/                         ТЗ, спецификации, юзкейсы, C4
 scripts/render-diagrams.ts    рендер Mermaid → SVG
@@ -102,7 +105,10 @@ supabase secrets set --env-file supabase/functions/.env
 supabase secrets list
 ```
 
-`secrets list` показывает только имена и хеши значений. `SUPABASE_URL` задавать не нужно — Supabase передаёт его функциям сам.
+`secrets list` показывает только имена и хеши значений. `SUPABASE_URL` и `SUPABASE_SERVICE_ROLE_KEY` задавать не нужно — Supabase передаёт их функциям сам.
+
+Таблица `telegram_messages` для функции `messages` — миграция в `supabase/migrations/`. Локально её применяет
+`supabase migration up --local`, в облачный проект — `supabase db push`.
 
 **4. Деплой** всех функций из `config.toml` (сборка на стороне Supabase, Docker не нужен):
 
@@ -201,3 +207,39 @@ Ctrl+C останавливает функции (стек и туннель о�
 | 25 | `POST …/functions/v1/telegram-webhook` без секрета | `401` | AGENTS.md | ✅ |
 | 26 | `POST …/functions/v1/set-webhook` без `Authorization` | `401 {"ok":false,"error":"unauthorized"}` | AGENTS.md | ✅ |
 | 27 | `getWebhookInfo` | `url` — адрес Supabase, `last_error_message` пустой | деплой | ✅ |
+| 28 | `POST …/functions/v1/messages` без `Authorization` | `401 {"error":"unauthorized"}` | 05-messages AC-1 | ✅ локально |
+| 29 | `POST …/functions/v1/messages` с сообщением | `201 {"created":true,…}`, строка в `telegram_messages` | AC-2 | ✅ локально |
+| 30 | тот же `POST` ещё раз | `200 {"created":false,…}` | AC-3 | ✅ локально |
+| 31 | `GET …/functions/v1/messages?chat_id=…` | `200 {"messages":[…]}`, новые сначала | AC-4 | ✅ локально |
+| 32 | `GET …?chat_id=…&limit=500` | `400`, `field: "limit"` | AC-5 | ✅ локально |
+| 33 | `POST` с `text` длиннее 4096 | `400`, `field: "text"` | AC-6 | ✅ локально |
+
+## Функция messages (Postgres через supabase-js)
+
+Читает и пишет таблицу `public.telegram_messages`. Доступ — `Authorization: Bearer <WEBHOOK_SECRET>`.
+ТЗ — [docs/specs/05-messages.md](docs/specs/05-messages.md), компоненты — [C4 3.7](docs/diagrams/c4/3-7-components-messages.md).
+Локально адрес — `http://127.0.0.1:54321/functions/v1/messages` (после `deno task dev:functions`).
+В базу функция ходит через SDK `supabase-js` и PostgREST; локальный стек запускает PostgREST сам (`deno task dev:stack:start`).
+После изменения таблицы перегенерируйте типы схемы и проверьте код:
+
+```bash
+supabase gen types typescript --local > supabase/src/shared/database.types.ts
+```
+
+```bash
+npm run check
+```
+
+```bash
+curl -X POST https://<project-ref>.supabase.co/functions/v1/messages \
+  -H "Authorization: Bearer $WEBHOOK_SECRET" -H "content-type: application/json" \
+  -d '{"chat_id":123,"message_id":1,"username":"ivan","first_name":"Иван","last_name":"Петров","text":"Привет","sent_at":1766300000}'
+```
+
+```bash
+curl "https://<project-ref>.supabase.co/functions/v1/messages?chat_id=123&limit=20" \
+  -H "Authorization: Bearer $WEBHOOK_SECRET"
+```
+
+`sent_at` — Unix-время в секундах (как `date` у Telegram) или строка ISO 8601. Повторный POST того же
+`(chat_id, message_id)` ничего не перезаписывает и отвечает `200 {"created":false}`.

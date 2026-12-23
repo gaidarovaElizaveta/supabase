@@ -1,7 +1,8 @@
 # Конфигурация Supabase CLI для 01-bot.
 # Справочник: https://supabase.com/docs/guides/local-development/cli/config
 #
-# Используются только Edge Functions; база данных, Auth и Storage боту не нужны.
+# Используются Edge Functions и база Postgres (таблица telegram_messages, функция messages);
+# Auth и Storage боту не нужны. Схема базы — миграции в supabase/migrations.
 # verify_jwt зафиксирован здесь, а не флагом --no-verify-jwt: `supabase functions deploy`
 # без флагов задеплоит функции с этими настройками.
 
@@ -31,3 +32,10 @@ entrypoint = "./functions/set-webhook/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/health/index.ts"
+
+# Чтение и запись public.telegram_messages через supabase-js → PostgREST (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).
+# Доступ — по Authorization: Bearer <WEBHOOK_SECRET>.
+[functions.messages]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/messages/index.ts"
